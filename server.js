@@ -1,34 +1,16 @@
 import express from "express";
-import nodemailer from "nodemailer";
+import { Resend } from "resend";
 import cors from "cors";
 import dotenv from "dotenv";
-import dns from "dns";   // ← Added this
 
 dotenv.config();
-
-// Force IPv4 first (fixes the IPv6 ENETUNREACH error on Render)
-dns.setDefaultResultOrder('ipv4first');
 
 const app = express();
 
 app.use(cors());
 app.use(express.json());
 
-const transporter = nodemailer.createTransport({
-  host: "smtp.gmail.com",
-  port: 587,
-  secure: false, // false for STARTTLS (port 587)
-  auth: {
-    user: process.env.EMAIL_USER,
-    pass: process.env.EMAIL_PASS,
-  },
-  tls: {
-    minVersion: "TLSv1.2",
-  },
-  connectionTimeout: 10000,
-  greetingTimeout: 10000,
-  socketTimeout: 10000,
-});
+const resend = new Resend(process.env.RESEND_API_KEY);
 
 app.post("/api/enquiry", async (req, res) => {
   const { name, email, phone, message } = req.body;
@@ -38,27 +20,35 @@ app.post("/api/enquiry", async (req, res) => {
   }
 
   try {
-    await transporter.sendMail({
-      from: `"Website Enquiry" <${process.env.EMAIL_USER}>`,
+    const { data, error } = await resend.emails.send({
+      from: "Website Enquiry <onboarding@resend.dev>",
       to: process.env.RECEIVER_EMAIL,
-      subject: "New Website Enquiry",
       replyTo: email,
+      subject: "New Website Enquiry",
       html: `
-        <h2>New Enquiry Received from the BESTS website</h2>
-        <p><b>Name:</b> ${name}</p>
-        <p><b>Email:</b> ${email}</p>
-        <p><b>Phone:</b> ${phone || "N/A"}</p>
-        <hr />
-        <p>${message}</p>
-      `,
+    <h2>New Enquiry Received from the BESTS website</h2>
+    <p><strong>Name:</strong> ${name}</p>
+    <p><strong>Email:</strong> ${email}</p>
+    <p><strong>Phone:</strong> ${phone || "N/A"}</p>
+    <hr />
+    <p>${message}</p>
+  `,
     });
+
+    if (error) {
+      console.error("Resend error:", error);
+      return res.status(500).json({
+        error: "Failed to send email",
+        details: error.message,
+      });
+    }
 
     return res.json({ success: true, message: "Email sent successfully" });
   } catch (err) {
     console.error("Email sending error:", err);
-    return res.status(500).json({ 
+    return res.status(500).json({
       error: "Failed to send email",
-      details: process.env.NODE_ENV === "development" ? err.message : undefined
+      details: process.env.NODE_ENV === "development" ? err.message : undefined,
     });
   }
 });
