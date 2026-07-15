@@ -2,8 +2,12 @@ import express from "express";
 import nodemailer from "nodemailer";
 import cors from "cors";
 import dotenv from "dotenv";
+import dns from "dns";   // ← Added this
 
 dotenv.config();
+
+// Force IPv4 first (fixes the IPv6 ENETUNREACH error on Render)
+dns.setDefaultResultOrder('ipv4first');
 
 const app = express();
 
@@ -13,12 +17,17 @@ app.use(express.json());
 const transporter = nodemailer.createTransport({
   host: "smtp.gmail.com",
   port: 587,
-  secure: false,
-  family: 4,
+  secure: false, // false for STARTTLS (port 587)
   auth: {
     user: process.env.EMAIL_USER,
     pass: process.env.EMAIL_PASS,
   },
+  tls: {
+    minVersion: "TLSv1.2",
+  },
+  connectionTimeout: 10000,
+  greetingTimeout: 10000,
+  socketTimeout: 10000,
 });
 
 app.post("/api/enquiry", async (req, res) => {
@@ -35,7 +44,7 @@ app.post("/api/enquiry", async (req, res) => {
       subject: "New Website Enquiry",
       replyTo: email,
       html: `
-        <h2>New Enquiry Received</h2>
+        <h2>New Enquiry Received from the BESTS website</h2>
         <p><b>Name:</b> ${name}</p>
         <p><b>Email:</b> ${email}</p>
         <p><b>Phone:</b> ${phone || "N/A"}</p>
@@ -44,13 +53,17 @@ app.post("/api/enquiry", async (req, res) => {
       `,
     });
 
-    return res.json({ success: true, message: "Email sent" });
+    return res.json({ success: true, message: "Email sent successfully" });
   } catch (err) {
-    console.error(err);
-    return res.status(500).json({ error: "Failed to send email" });
+    console.error("Email sending error:", err);
+    return res.status(500).json({ 
+      error: "Failed to send email",
+      details: process.env.NODE_ENV === "development" ? err.message : undefined
+    });
   }
 });
 
-app.listen(process.env.PORT, () => {
-  console.log(`Server running on port ${process.env.PORT}`);
+const PORT = process.env.PORT || 3000;
+app.listen(PORT, () => {
+  console.log(`Server running on port ${PORT}`);
 });
